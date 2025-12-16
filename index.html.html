@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Salud Personal</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f5f5f5; }
+    header { background: #1f2937; color: white; padding: 12px; text-align: center; }
+    nav { display: flex; justify-content: space-around; background: #e5e7eb; padding: 10px; }
+    nav button { padding: 8px 12px; border: none; background: #374151; color: white; border-radius: 6px; }
+    section { display: none; padding: 16px; }
+    section.active { display: block; }
+    h2 { margin-top: 0; }
+    .field { margin-bottom: 12px; }
+    label { display: block; margin-bottom: 4px; }
+    input, select { width: 100%; padding: 6px; }
+    .buttons-group button { margin-right: 6px; padding: 6px 10px; }
+    .counter button { padding: 6px 10px; margin-right: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border: 1px solid #ccc; padding: 4px; text-align: center; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Registro Salud Personal</h1>
+</header>
+<nav>
+  <button onclick="showScreen('home')">Inicio</button>
+  <button onclick="showScreen('add')">Añadir</button>
+  <button onclick="showScreen('summary')">Resumen</button>
+</nav>
+
+<section id="home" class="active">
+  <h2>Último registro</h2>
+  <div id="lastEntry">Sin datos</div>
+</section>
+
+<section id="add">
+  <h2>Introducir valores</h2>
+  <div class="field">
+    <label>Fecha</label>
+    <input type="date" id="date" />
+  </div>
+  <div class="field">
+    <label>HRV (ms)</label>
+    <input type="number" step="0.1" id="hrv" />
+  </div>
+  <div class="field">
+    <label>Horas de sueño</label>
+    <input type="number" step="0.1" id="sleep" />
+  </div>
+  <div class="field">
+    <label>Urticaria</label>
+    <select id="urticaria">
+      <option>No</option>
+      <option>Picores</option>
+      <option>Habones sin relieve</option>
+      <option>Habones con relieve</option>
+    </select>
+  </div>
+
+  <h3>Actividad</h3>
+  <div class="field">
+    <label>Deporte</label>
+    <select id="sport">
+      <option value="">Ninguno</option>
+      <option>Correr</option>
+      <option>Gimnasio</option>
+    </select>
+  </div>
+  <div class="field">
+    <label>Tiempo (min)</label>
+    <input type="number" id="sportTime" />
+  </div>
+
+  <h3>Respiración</h3>
+  <div class="counter">
+    Respiración: <button onclick="inc('resp',2)">+</button><span id="resp">0</span>
+  </div>
+  <div class="counter">
+    Exhalación: <button onclick="inc('exh',2)">+</button><span id="exh">0</span>
+  </div>
+  <div class="counter">
+    Inmersión agua: <button onclick="inc('water',2)">+</button><span id="water">0</span>
+  </div>
+
+  <h3>Estado</h3>
+  <div class="buttons-group">
+    Estrés: 
+    <button onclick="setVal('stress','bajo')">Bajo</button>
+    <button onclick="setVal('stress','medio')">Medio</button>
+    <button onclick="setVal('stress','alto')">Alto</button>
+    <span id="stress"></span>
+  </div>
+  <div class="buttons-group">
+    Cansado: 
+    <button onclick="setVal('tired','bajo')">Bajo</button>
+    <button onclick="setVal('tired','medio')">Medio</button>
+    <button onclick="setVal('tired','alto')">Alto</button>
+    <span id="tired"></span>
+  </div>
+
+  <h3>Suplementos</h3>
+  <div class="counter">Omega 3: <button onclick="inc('omega',2)">+</button><span id="omega">0</span></div>
+  <div class="counter">Vitamina D: <button onclick="inc('vitd',1)">+</button><span id="vitd">0</span></div>
+  <div class="counter">Magnesio: <button onclick="inc('mag',1)">+</button><span id="mag">0</span></div>
+  <div class="counter">Vitamina C: <button onclick="inc('vitc',1)">+</button><span id="vitc">0</span></div>
+  <div class="counter">Quercitina: <button onclick="inc('quer',3)">+</button><span id="quer">0</span></div>
+
+  <br />
+  <button onclick="saveEntry()">Guardar</button>
+</section>
+
+<section id="summary">
+  <h2>Resumen semanal</h2>
+  <canvas id="hrvChart"></canvas>
+  <canvas id="sleepChart"></canvas>
+  <canvas id="urtChart"></canvas>
+  <br />
+  <button onclick="exportCSV()">Exportar historial (CSV)</button>
+  <h3>Tabla</h3>
+  <div id="table"></div>
+</section>
+
+<script>
+let db;
+const req = indexedDB.open('saludDB',1);
+req.onupgradeneeded = e => {
+  db = e.target.result;
+  db.createObjectStore('entries',{keyPath:'id',autoIncrement:true});
+};
+req.onsuccess = e => { db = e.target.result; loadHome(); loadSummary(); };
+
+function showScreen(id){
+  document.querySelectorAll('section').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function inc(id,max){
+  let el=document.getElementById(id);
+  let v=parseInt(el.innerText);
+  el.innerText = v<max ? v+1 : 0;
+}
+
+function setVal(id,val){ document.getElementById(id).innerText = val; }
+
+function saveEntry(){
+  const entry={
+    date: document.getElementById('date').value,
+    hrv: document.getElementById('hrv').value,
+    sleep: document.getElementById('sleep').value,
+    urticaria: document.getElementById('urticaria').value,
+    stress: document.getElementById('stress').innerText,
+    tired: document.getElementById('tired').innerText
+  };
+  const tx=db.transaction('entries','readwrite');
+  tx.objectStore('entries').add(entry);
+  tx.oncomplete=()=>{ alert('Guardado'); loadHome(); };
+}
+
+function loadHome(){
+  const tx=db.transaction('entries');
+  const req=tx.objectStore('entries').getAll();
+  req.onsuccess=()=>{
+    const d=req.result;
+    if(d.length) document.getElementById('lastEntry').innerText=JSON.stringify(d[d.length-1],null,2);
+  };
+}
+
+function loadSummary(){
+  const tx=db.transaction('entries');
+  const req=tx.objectStore('entries').getAll();
+  req.onsuccess=()=>{
+    const d=req.result;
+    buildTable(d);
+  };
+}
+
+function buildTable(data){
+  let html='<table><tr><th>Fecha</th><th>HRV</th><th>Sueño</th><th>Urticaria</th></tr>';
+  data.forEach(e=>{
+    html+=`<tr><td>${e.date}</td><td>${e.hrv}</td><td>${e.sleep}</td><td>${e.urticaria}</td></tr>`;
+  });
+  html+='</table>';
+  document.getElementById('table').innerHTML=html;
+}
+
+function exportCSV(){
+  const tx=db.transaction('entries');
+  const req=tx.objectStore('entries').getAll();
+  req.onsuccess=()=>{
+    let csv='Fecha;HRV;Sueño;Urticaria\n';
+    req.result.forEach(e=>{
+      csv+=`${e.date};${e.hrv};${e.sleep};${e.urticaria}\n`;
+    });
+    const blob=new Blob([csv],{type:'text/csv'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='historial_salud.csv';
+    a.click();
+  };
+}
+
+// fecha por defecto hoy
+const today=new Date();
+document.getElementById('date').value=today.toISOString().substring(0,10);
+</script>
+</body>
+</html>
